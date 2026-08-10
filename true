@@ -1,0 +1,1151 @@
+if loadstring(game:HttpGet("https://gitlab.com/zkay404-group/ZKAYHubStatus/-/raw/main/publicfarmkeyless.lua"))() then
+	warn("[ZKAYHub] Script working! Loading...")
+else
+	warn("[ZKAYHub] Script disabled! Contact owner dsc: @zkayreal")
+	game.Players.LocalPlayer:Kick("Script disabled! Contact owner on dsc: @zkayreal")
+end
+
+if getgenv().ScriptExecuted then
+	return
+end
+
+getgenv().ScriptExecuted = true
+
+local countries = {
+	"France",
+	"Netherlands",
+	"United States",
+	"United Kingdom",
+	"Australia",
+	"Germany",
+	"India",
+	"Brazil",
+	"Singapore",
+	"Japan",
+}
+
+local colors = {
+	Background = Color3.fromRGB(17, 18, 23),
+	Panel = Color3.fromRGB(26, 27, 34),
+	PanelAlt = Color3.fromRGB(33, 34, 43),
+	Stroke = Color3.fromRGB(50, 51, 63),
+	TextPrimary = Color3.fromRGB(240, 240, 245),
+	TextDim = Color3.fromRGB(145, 146, 158),
+	Amber = Color3.fromRGB(240, 170, 60),
+	Teal = Color3.fromRGB(70, 200, 190),
+	Rose = Color3.fromRGB(225, 95, 110),
+	Lavender = Color3.fromRGB(150, 130, 235),
+	FarmOn = Color3.fromRGB(70, 200, 130),
+	FarmOff = Color3.fromRGB(200, 70, 80),
+}
+
+local function addCorner(parent, radius)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, radius or 12)
+	corner.Parent = parent
+	return corner
+end
+
+local function addStroke(parent, color, thickness)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = color or colors.Stroke
+	stroke.Thickness = thickness or 1
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = parent
+	return stroke
+end
+
+local function addPadding(parent, amount)
+	local padding = Instance.new("UIPadding")
+	padding.PaddingTop = UDim.new(0, amount)
+	padding.PaddingBottom = UDim.new(0, amount)
+	padding.PaddingLeft = UDim.new(0, amount)
+	padding.PaddingRight = UDim.new(0, amount)
+	padding.Parent = parent
+	return padding
+end
+
+local function createTween(target, properties, duration, easingStyle, easingDirection)
+	local tweenService = game:GetService("TweenService")
+	return tweenService:Create(
+		target,
+		TweenInfo.new(
+			duration or 0.2,
+			easingStyle or Enum.EasingStyle.Quad,
+			easingDirection or Enum.EasingDirection.Out
+		),
+		properties
+	)
+end
+
+local function configureLabel(label, truncate)
+	label.ClipsDescendants = true
+	if truncate then
+		label.TextTruncate = Enum.TextTruncate.AtEnd
+	end
+
+end
+
+local farmEnabled = true
+local unusedFlag = false
+local httpService = game:GetService("HttpService")
+
+local function jsonEncode(value)
+	return httpService:JSONEncode(value)
+end
+
+local playersService = game:GetService("Players")
+local localPlayer = playersService.LocalPlayer
+local baseFolder = "ZKAYHub"
+local userFolder = "ZKAYHub/PublicFarm/" .. localPlayer.Name
+local settingsPath = userFolder .. "/settings.json"
+
+local function makeFolders()
+	if not isfolder(baseFolder) then
+		makefolder(baseFolder)
+	end
+	if not isfolder(userFolder) then
+		makefolder(userFolder)
+	end
+
+end
+
+local defaultSettings = {
+	country = countries[1],
+	hopOnCount = "1000",
+	webhookUrl = "",
+}
+
+local farmSettings = table.clone(defaultSettings)
+
+local function saveSettings()
+	makeFolders()
+	local encodeOk, encodedJson = pcall(httpService.JSONEncode, httpService, farmSettings)
+	if encodeOk then
+		writefile(settingsPath, encodedJson)
+	else
+		warn("[ZKAYHub] Failed to encode settings:", encodedJson)
+	end
+
+end
+
+local function loadSettings()
+	makeFolders()
+	if not isfile(settingsPath) then
+		return
+	end
+	local readOk, fileContent = pcall(readfile, settingsPath)
+	if not readOk then
+		warn("[ZKAYHub] Failed to read settings file:", fileContent)
+		return
+	end
+	local decodeOk, decoded = pcall(httpService.JSONDecode, httpService, fileContent)
+	if not decodeOk or type(decoded) ~= "table" then
+		warn("[ZKAYHub] Failed to decode settings file, using defaults")
+		return
+	end
+	for key, value in pairs(decoded) do
+		if key == "hopOnCount" and tonumber(value) and tonumber(value) <= 500 then
+			farmSettings[key] = "1000"
+		else
+			farmSettings[key] = value
+		end
+	end
+
+end
+
+loadSettings()
+getgenv().TimeFarmed = getgenv().TimeFarmed or 0
+getgenv().session_start = getgenv().session_start or os.time()
+getgenv().carriedKills = getgenv().carriedKills or 0
+getgenv().emotes = getgenv().emotes or 0
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "ZKAYFarmUI"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = game:GetService("CoreGui")
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.fromOffset(540, 480)
+mainFrame.Position = UDim2.fromScale(0.5, 0.5)
+mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+mainFrame.BackgroundColor3 = colors.Background
+mainFrame.BorderSizePixel = 0
+mainFrame.Parent = screenGui
+mainFrame.Active = true
+mainFrame.Draggable = true
+addCorner(mainFrame, 18)
+addStroke(mainFrame, colors.Stroke, 1)
+local accentStrip = Instance.new("Frame")
+accentStrip.Name = "AccentStrip"
+accentStrip.BackgroundColor3 = colors.Amber
+accentStrip.BorderSizePixel = 0
+accentStrip.Size = UDim2.new(1, 0, 0, 4)
+accentStrip.Position = UDim2.fromOffset(0, 0)
+accentStrip.ZIndex = 2
+mainFrame.ClipsDescendants = true
+accentStrip.Parent = mainFrame
+local mainLayout = Instance.new("UIListLayout")
+mainLayout.FillDirection = Enum.FillDirection.Vertical
+mainLayout.Padding = UDim.new(0, 14)
+mainLayout.SortOrder = Enum.SortOrder.LayoutOrder
+mainLayout.Parent = mainFrame
+addPadding(mainFrame, 18)
+local titleBar = Instance.new("Frame")
+titleBar.Name = "TitleBar"
+titleBar.Size = UDim2.new(1, 0, 0, 40)
+titleBar.BackgroundTransparency = 1
+titleBar.LayoutOrder = 1
+titleBar.Parent = mainFrame
+local badgeFrame = Instance.new("Frame")
+badgeFrame.Name = "Badge"
+badgeFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+badgeFrame.Size = UDim2.fromOffset(36, 36)
+badgeFrame.Position = UDim2.fromOffset(0, 2)
+addCorner(badgeFrame, 10)
+badgeFrame.Parent = titleBar
+local badgeText = Instance.new("TextLabel")
+badgeText.BackgroundTransparency = 1
+badgeText.Size = UDim2.new(1, 0, 1, 0)
+badgeText.Font = Enum.Font.GothamBold
+badgeText.Text = "PY"
+badgeText.TextColor3 = Color3.fromRGB(255, 255, 255)
+badgeText.TextSize = 18
+badgeText.Parent = badgeFrame
+local timeFarmedBox = Instance.new("Frame")
+timeFarmedBox.Name = "TimeFarmedBox"
+timeFarmedBox.BackgroundColor3 = colors.PanelAlt
+timeFarmedBox.Size = UDim2.fromOffset(112, 36)
+timeFarmedBox.Position = UDim2.new(1, -112, 0, 2)
+addCorner(timeFarmedBox, 10)
+addStroke(timeFarmedBox, colors.Stroke, 1)
+timeFarmedBox.ClipsDescendants = true
+timeFarmedBox.Parent = titleBar
+local timeIconLabel = Instance.new("TextLabel")
+timeIconLabel.BackgroundTransparency = 1
+timeIconLabel.Size = UDim2.fromOffset(20, 36)
+timeIconLabel.Position = UDim2.fromOffset(8, 0)
+timeIconLabel.Font = Enum.Font.GothamBold
+timeIconLabel.Text = "\1521"
+timeIconLabel.TextColor3 = colors.Amber
+timeIconLabel.TextSize = 14
+timeIconLabel.Parent = timeFarmedBox
+local timeFarmedLabel = Instance.new("TextLabel")
+timeFarmedLabel.Name = "Value"
+timeFarmedLabel.BackgroundTransparency = 1
+timeFarmedLabel.Size = UDim2.new(1, -34, 1, 0)
+timeFarmedLabel.Position = UDim2.fromOffset(30, 0)
+timeFarmedLabel.Font = Enum.Font.GothamBold
+timeFarmedLabel.Text = "00:00:00"
+timeFarmedLabel.TextColor3 = colors.TextPrimary
+timeFarmedLabel.TextSize = 13
+timeFarmedLabel.TextXAlignment = Enum.TextXAlignment.Left
+configureLabel(timeFarmedLabel, true)
+timeFarmedLabel.Parent = timeFarmedBox
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Name = "Title"
+titleLabel.BackgroundTransparency = 1
+titleLabel.Size = UDim2.new(1, -168, 0, 20)
+titleLabel.Position = UDim2.fromOffset(48, 0)
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.Text = "ProjectYielding"
+titleLabel.TextColor3 = colors.TextPrimary
+titleLabel.TextSize = 17
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+configureLabel(titleLabel, true)
+titleLabel.Parent = titleBar
+local subtitleLabel = Instance.new("TextLabel")
+subtitleLabel.Name = "Subtitle"
+subtitleLabel.BackgroundTransparency = 1
+subtitleLabel.Size = UDim2.new(1, -168, 0, 16)
+subtitleLabel.Position = UDim2.fromOffset(48, 20)
+subtitleLabel.Font = Enum.Font.Gotham
+subtitleLabel.Text = "Public Server Farm"
+subtitleLabel.TextColor3 = colors.TextDim
+subtitleLabel.TextSize = 12
+subtitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+configureLabel(subtitleLabel, true)
+subtitleLabel.Parent = titleBar
+
+local function makeStatsChip(parent, chipLabel, value, color)
+	local chip = Instance.new("Frame")
+	chip.Name = chipLabel .. "Chip"
+	chip.BackgroundColor3 = colors.Panel
+	chip.BorderSizePixel = 0
+	chip.Size = UDim2.new(0.25, -9, 1, 0)
+	chip.ClipsDescendants = true
+	addCorner(chip, 12)
+	addStroke(chip, colors.Stroke, 1)
+	local dot = Instance.new("Frame")
+	dot.BackgroundColor3 = color
+	dot.Size = UDim2.fromOffset(8, 8)
+	dot.Position = UDim2.fromOffset(12, 12)
+	addCorner(dot, 4)
+	dot.Parent = chip
+	local valueLabel = Instance.new("TextLabel")
+	valueLabel.BackgroundTransparency = 1
+	valueLabel.Position = UDim2.fromOffset(12, 26)
+	valueLabel.Size = UDim2.new(1, -20, 0, 26)
+	valueLabel.Font = Enum.Font.GothamBold
+	valueLabel.Text = value
+	valueLabel.TextColor3 = colors.TextPrimary
+	valueLabel.TextSize = 19
+	valueLabel.TextXAlignment = Enum.TextXAlignment.Left
+	configureLabel(valueLabel, true)
+	valueLabel.Parent = chip
+	local captionLabel = Instance.new("TextLabel")
+	captionLabel.BackgroundTransparency = 1
+	captionLabel.Position = UDim2.fromOffset(12, 52)
+	captionLabel.Size = UDim2.new(1, -20, 0, 12)
+	captionLabel.Font = Enum.Font.Gotham
+	captionLabel.Text = string.upper(chipLabel)
+	captionLabel.TextColor3 = colors.TextDim
+	captionLabel.TextSize = 9
+	captionLabel.TextXAlignment = Enum.TextXAlignment.Left
+	configureLabel(captionLabel, true)
+	captionLabel.Parent = chip
+	chip.Parent = parent
+	return chip, valueLabel
+end
+
+local statsRow = Instance.new("Frame")
+statsRow.Name = "StatsRow"
+statsRow.BackgroundTransparency = 1
+statsRow.Size = UDim2.new(1, 0, 0, 76)
+statsRow.LayoutOrder = 2
+statsRow.Parent = mainFrame
+local statsLayout = Instance.new("UIListLayout")
+statsLayout.FillDirection = Enum.FillDirection.Horizontal
+statsLayout.Padding = UDim.new(0, 12)
+statsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+statsLayout.Parent = statsRow
+local killsChip, killsValueLabel = makeStatsChip(statsRow, "Kills", "0", colors.Rose)
+local killsPerHourChip, killsPerHourValueLabel = makeStatsChip(statsRow, "Kills/hr", "0", colors.Teal)
+local emotesChip, emotesValueLabel = makeStatsChip(statsRow, "Emotes", "0", colors.Lavender)
+local totalChip, totalValueLabel = makeStatsChip(statsRow, "Total", "0", colors.Amber)
+local controlsCard = Instance.new("Frame")
+controlsCard.Name = "ControlsCard"
+controlsCard.BackgroundColor3 = colors.Panel
+controlsCard.BorderSizePixel = 0
+controlsCard.Size = UDim2.new(1, 0, 0, 92)
+controlsCard.LayoutOrder = 3
+controlsCard.ZIndex = 5
+addCorner(controlsCard, 14)
+addStroke(controlsCard, colors.Stroke, 1)
+controlsCard.Parent = mainFrame
+addPadding(controlsCard, 14)
+local controlsLayout = Instance.new("UIListLayout")
+controlsLayout.FillDirection = Enum.FillDirection.Horizontal
+controlsLayout.Padding = UDim.new(0, 14)
+controlsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+controlsLayout.Parent = controlsCard
+local countryBox = Instance.new("Frame")
+countryBox.Name = "CountryBox"
+countryBox.BackgroundTransparency = 1
+countryBox.Size = UDim2.new(0.5, -7, 1, 0)
+countryBox.ZIndex = 5
+countryBox.Parent = controlsCard
+local regionLabel = Instance.new("TextLabel")
+regionLabel.BackgroundTransparency = 1
+regionLabel.Position = UDim2.fromOffset(0, 0)
+regionLabel.Size = UDim2.new(1, 0, 0, 14)
+regionLabel.Font = Enum.Font.GothamMedium
+regionLabel.Text = "REGION"
+regionLabel.TextColor3 = colors.TextDim
+regionLabel.TextSize = 11
+regionLabel.TextXAlignment = Enum.TextXAlignment.Left
+configureLabel(regionLabel, true)
+regionLabel.Parent = countryBox
+local dropdownButton = Instance.new("TextButton")
+dropdownButton.Name = "DropdownButton"
+dropdownButton.BackgroundColor3 = colors.PanelAlt
+dropdownButton.Position = UDim2.fromOffset(0, 20)
+dropdownButton.Size = UDim2.new(1, 0, 0, 30)
+dropdownButton.AutoButtonColor = false
+dropdownButton.Font = Enum.Font.Gotham
+dropdownButton.Text = ""
+dropdownButton.ZIndex = 5
+addCorner(dropdownButton, 8)
+dropdownButton.Parent = countryBox
+local countryLabel = Instance.new("TextLabel")
+countryLabel.BackgroundTransparency = 1
+countryLabel.Size = UDim2.new(1, -28, 1, 0)
+countryLabel.Position = UDim2.fromOffset(10, 0)
+countryLabel.Font = Enum.Font.Gotham
+countryLabel.Text = farmSettings.country or "Select..."
+countryLabel.TextColor3 = colors.TextPrimary
+countryLabel.TextSize = 13
+countryLabel.TextXAlignment = Enum.TextXAlignment.Left
+countryLabel.ZIndex = 6
+configureLabel(countryLabel, true)
+countryLabel.Parent = dropdownButton
+local chevronLabel = Instance.new("TextLabel")
+chevronLabel.BackgroundTransparency = 1
+chevronLabel.Size = UDim2.fromOffset(20, 30)
+chevronLabel.Position = UDim2.new(1, -22, 0, 0)
+chevronLabel.Font = Enum.Font.GothamBold
+chevronLabel.Text = "\1982"
+chevronLabel.TextColor3 = colors.TextDim
+chevronLabel.TextSize = 12
+chevronLabel.ZIndex = 6
+chevronLabel.Parent = dropdownButton
+local dropdownList = Instance.new("ScrollingFrame")
+dropdownList.Name = "DropdownList"
+dropdownList.BackgroundColor3 = colors.PanelAlt
+dropdownList.BorderSizePixel = 0
+dropdownList.Position = UDim2.fromOffset(0, 54)
+dropdownList.Size = UDim2.new(1, 0, 0, 0)
+dropdownList.CanvasSize = UDim2.new(0, 0, 0, 0)
+dropdownList.ScrollingDirection = Enum.ScrollingDirection.Y
+dropdownList.ScrollBarThickness = 6
+dropdownList.ScrollBarImageColor3 = colors.TextDim
+dropdownList.ClipsDescendants = true
+dropdownList.Visible = false
+dropdownList.ZIndex = 10
+addCorner(dropdownList, 8)
+addStroke(dropdownList, colors.Stroke, 1)
+dropdownList.Parent = countryBox
+local dropdownListLayout = Instance.new("UIListLayout")
+dropdownListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+dropdownListLayout.Parent = dropdownList
+local dropdownOpen = false
+local rowHeight = 28
+local maxVisibleRows = 5
+
+local function closeDropdown()
+	dropdownOpen = false
+	dropdownList.Visible = false
+	dropdownList.Size = UDim2.new(1, 0, 0, 0)
+	chevronLabel.Text = "\1982"
+end
+
+local function openDropdown()
+	dropdownOpen = true
+	dropdownList.Visible = true
+	chevronLabel.Text = "\1972"
+	dropdownList.CanvasSize = UDim2.new(0, 0, 0, #countries * rowHeight)
+	local uiScaleRef = mainFrame:FindFirstChildOfClass("UIScale")
+	local scaleValue = (uiScaleRef and uiScaleRef.Scale > 0) and uiScaleRef.Scale or 1
+	local currentCamera = workspace.CurrentCamera
+	local viewportHeight = currentCamera and currentCamera.ViewportSize.Y or 600
+	local bottomMargin = 12
+	local maxHeightPx = viewportHeight - dropdownList.AbsolutePosition.Y - bottomMargin
+	local maxHeightScaled = maxHeightPx / scaleValue
+	local visibleRows = math.max(1, math.floor(maxHeightScaled / rowHeight))
+	local clampedRows = math.min(#countries, maxVisibleRows, visibleRows)
+	dropdownList.Size = UDim2.new(1, 0, 0, clampedRows * rowHeight)
+end
+
+dropdownButton.MouseButton1Click:Connect(function()
+	if dropdownOpen then
+		closeDropdown()
+	else
+		openDropdown()
+	end
+
+end)
+
+for index, country in ipairs(countries) do
+	local countryButton = Instance.new("TextButton")
+	countryButton.Name = country
+	countryButton.LayoutOrder = index
+	countryButton.BackgroundColor3 = colors.PanelAlt
+	countryButton.AutoButtonColor = true
+	countryButton.Size = UDim2.new(1, 0, 0, rowHeight)
+	countryButton.Font = Enum.Font.Gotham
+	countryButton.Text = "   " .. country
+	countryButton.TextXAlignment = Enum.TextXAlignment.Left
+	countryButton.TextColor3 = colors.TextPrimary
+	countryButton.TextSize = 13
+	countryButton.ZIndex = 11
+	configureLabel(countryButton, true)
+	countryButton.Parent = dropdownList
+	countryButton.MouseButton1Click:Connect(function()
+		farmSettings.country = country
+		countryLabel.Text = country
+		closeDropdown()
+		saveSettings()
+	end)
+end
+
+local hopOnBox = Instance.new("Frame")
+hopOnBox.Name = "HopOnBox"
+hopOnBox.BackgroundTransparency = 1
+hopOnBox.Size = UDim2.new(0.5, -7, 1, 0)
+hopOnBox.Parent = controlsCard
+local hopOnTitle = Instance.new("TextLabel")
+hopOnTitle.BackgroundTransparency = 1
+hopOnTitle.Position = UDim2.fromOffset(0, 0)
+hopOnTitle.Size = UDim2.new(1, 0, 0, 14)
+hopOnTitle.Font = Enum.Font.GothamMedium
+hopOnTitle.Text = "HOP ON THRESHOLD"
+hopOnTitle.TextColor3 = colors.TextDim
+hopOnTitle.TextSize = 11
+hopOnTitle.TextXAlignment = Enum.TextXAlignment.Left
+configureLabel(hopOnTitle, true)
+hopOnTitle.Parent = hopOnBox
+local hopOnInput = Instance.new("TextBox")
+hopOnInput.Name = "HopOnInput"
+hopOnInput.BackgroundColor3 = colors.PanelAlt
+hopOnInput.Position = UDim2.fromOffset(0, 20)
+hopOnInput.Size = UDim2.new(1, 0, 0, 30)
+hopOnInput.Font = Enum.Font.Gotham
+hopOnInput.PlaceholderText = "kills num"
+hopOnInput.PlaceholderColor3 = colors.TextDim
+hopOnInput.Text = farmSettings.hopOnCount or ""
+hopOnInput.TextColor3 = colors.TextPrimary
+hopOnInput.TextSize = 13
+hopOnInput.ClearTextOnFocus = false
+hopOnInput.TextXAlignment = Enum.TextXAlignment.Left
+hopOnInput.ClipsDescendants = true
+addCorner(hopOnInput, 8)
+hopOnInput.Parent = hopOnBox
+local hopOnPadding = Instance.new("UIPadding")
+hopOnPadding.PaddingLeft = UDim.new(0, 10)
+hopOnPadding.Parent = hopOnInput
+hopOnInput:GetPropertyChangedSignal("Text"):Connect(function()
+	local digitsOnly = hopOnInput.Text:gsub("%D", "")
+	if digitsOnly ~= hopOnInput.Text then
+		hopOnInput.Text = digitsOnly
+	end
+	farmSettings.hopOnCount = digitsOnly
+	saveSettings()
+end)
+local webhookRow = Instance.new("Frame")
+webhookRow.Name = "WebhookRow"
+webhookRow.BackgroundTransparency = 1
+webhookRow.Size = UDim2.new(1, 0, 0, 42)
+webhookRow.LayoutOrder = 4
+webhookRow.Parent = mainFrame
+local webhookRowLayout = Instance.new("UIListLayout")
+webhookRowLayout.FillDirection = Enum.FillDirection.Horizontal
+webhookRowLayout.Padding = UDim.new(0, 12)
+webhookRowLayout.SortOrder = Enum.SortOrder.LayoutOrder
+webhookRowLayout.Parent = webhookRow
+local webhookInput = Instance.new("TextBox")
+webhookInput.Name = "WebhookInput"
+webhookInput.BackgroundColor3 = colors.Panel
+webhookInput.BorderSizePixel = 0
+webhookInput.Size = UDim2.new(1, -136, 1, 0)
+webhookInput.Font = Enum.Font.Gotham
+webhookInput.PlaceholderText = "https://discord.com/api/webhooks/..."
+webhookInput.PlaceholderColor3 = colors.TextDim
+webhookInput.Text = farmSettings.webhookUrl or ""
+webhookInput.TextColor3 = colors.TextPrimary
+webhookInput.TextSize = 13
+webhookInput.ClearTextOnFocus = false
+webhookInput.TextXAlignment = Enum.TextXAlignment.Left
+webhookInput.ClipsDescendants = true
+addCorner(webhookInput, 10)
+addStroke(webhookInput, colors.Stroke, 1)
+webhookInput.Parent = webhookRow
+webhookInput:GetPropertyChangedSignal("Text"):Connect(function()
+	farmSettings.webhookUrl = webhookInput.Text
+	saveSettings()
+end)
+local webhookPadding = Instance.new("UIPadding")
+webhookPadding.PaddingLeft = UDim.new(0, 12)
+webhookPadding.Parent = webhookInput
+local testWebhookButton = Instance.new("TextButton")
+testWebhookButton.Name = "TestWebhook"
+testWebhookButton.BackgroundColor3 = colors.PanelAlt
+testWebhookButton.Size = UDim2.new(0, 124, 1, 0)
+testWebhookButton.Font = Enum.Font.GothamMedium
+testWebhookButton.Text = "Test Webhook"
+testWebhookButton.TextColor3 = colors.TextPrimary
+testWebhookButton.TextSize = 13
+addCorner(testWebhookButton, 10)
+addStroke(testWebhookButton, colors.Stroke, 1)
+testWebhookButton.Parent = webhookRow
+local bottomRow = Instance.new("Frame")
+bottomRow.Name = "BottomRow"
+bottomRow.BackgroundTransparency = 1
+bottomRow.Size = UDim2.new(1, 0, 0, 46)
+bottomRow.LayoutOrder = 5
+bottomRow.Parent = mainFrame
+local farmToggleButton = Instance.new("TextButton")
+farmToggleButton.Name = "FarmToggle"
+farmToggleButton.BackgroundColor3 = colors.FarmOn
+farmToggleButton.Size = UDim2.new(1, 0, 1, 0)
+farmToggleButton.Font = Enum.Font.GothamBold
+farmToggleButton.Text = "Start Farm"
+farmToggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+farmToggleButton.TextSize = 15
+farmToggleButton.AutoButtonColor = false
+addCorner(farmToggleButton, 12)
+farif loadstring(game:HttpGet("https://gitlab.com/zkay404-group/ZKAYHubStatus/-/raw/main/publicfarmkeyless.lua"))() then
+	warn("[ZKAYHub] Script working! Loading...")
+else
+	warn("[ZKAYHub] Script disabled! Contact owner dsc: @zkayreal")
+	game.Players.LocalPlayer:Kick("Script disabled! Contact owner on dsc: @zkayreal")
+end
+
+if getgenv().ScriptExecuted then
+	return
+end
+
+getgenv().ScriptExecuted = true
+
+local countries = {
+	"France",
+	"Netherlands",
+	"United States",
+	"United Kingdom",
+	"Australia",
+	"Germany",
+	"India",
+	"Brazil",
+	"Singapore",
+	"Japan",
+}
+
+local colors = {
+	Background = Color3.fromRGB(17, 18, 23),
+	Panel = Color3.fromRGB(26, 27, 34),
+	PanelAlt = Color3.fromRGB(33, 34, 43),
+	Stroke = Color3.fromRGB(50, 51, 63),
+	TextPrimary = Color3.fromRGB(240, 240, 245),
+	TextDim = Color3.fromRGB(145, 146, 158),
+	Amber = Color3.fromRGB(240, 170, 60),
+	Teal = Color3.fromRGB(70, 200, 190),
+	Rose = Color3.fromRGB(225, 95, 110),
+	Lavender = Color3.fromRGB(150, 130, 235),
+	FarmOn = Color3.fromRGB(70, 200, 130),
+	FarmOff = Color3.fromRGB(200, 70, 80),
+}
+
+local function addCorner(parent, radius)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, radius or 12)
+	corner.Parent = parent
+	return corner
+end
+
+local function addStroke(parent, color, thickness)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = color or colors.Stroke
+	stroke.Thickness = thickness or 1
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = parent
+	return stroke
+end
+
+local function addPadding(parent, amount)
+	local padding = Instance.new("UIPadding")
+	padding.PaddingTop = UDim.new(0, amount)
+	padding.PaddingBottom = UDim.new(0, amount)
+	padding.PaddingLeft = UDim.new(0, amount)
+	padding.PaddingRight = UDim.new(0, amount)
+	padding.Parent = parent
+	return padding
+end
+
+local function createTween(target, properties, duration, easingStyle, easingDirection)
+	local tweenService = game:GetService("TweenService")
+	return tweenService:Create(
+		target,
+		TweenInfo.new(
+			duration or 0.2,
+			easingStyle or Enum.EasingStyle.Quad,
+			easingDirection or Enum.EasingDirection.Out
+		),
+		properties
+	)
+end
+
+local function configureLabel(label, truncate)
+	label.ClipsDescendants = true
+	if truncate then
+		label.TextTruncate = Enum.TextTruncate.AtEnd
+	end
+
+end
+
+local farmEnabled = true
+local unusedFlag = false
+local httpService = game:GetService("HttpService")
+
+local function jsonEncode(value)
+	return httpService:JSONEncode(value)
+end
+
+local playersService = game:GetService("Players")
+local localPlayer = playersService.LocalPlayer
+local baseFolder = "ZKAYHub"
+local userFolder = "ZKAYHub/PublicFarm/" .. localPlayer.Name
+local settingsPath = userFolder .. "/settings.json"
+
+local function makeFolders()
+	if not isfolder(baseFolder) then
+		makefolder(baseFolder)
+	end
+	if not isfolder(userFolder) then
+		makefolder(userFolder)
+	end
+
+end
+
+local defaultSettings = {
+	country = countries[1],
+	hopOnCount = "1000",
+	webhookUrl = "",
+}
+
+local farmSettings = table.clone(defaultSettings)
+
+local function saveSettings()
+	makeFolders()
+	local encodeOk, encodedJson = pcall(httpService.JSONEncode, httpService, farmSettings)
+	if encodeOk then
+		writefile(settingsPath, encodedJson)
+	else
+		warn("[ZKAYHub] Failed to encode settings:", encodedJson)
+	end
+
+end
+
+local function loadSettings()
+	makeFolders()
+	if not isfile(settingsPath) then
+		return
+	end
+	local readOk, fileContent = pcall(readfile, settingsPath)
+	if not readOk then
+		warn("[ZKAYHub] Failed to read settings file:", fileContent)
+		return
+	end
+	local decodeOk, decoded = pcall(httpService.JSONDecode, httpService, fileContent)
+	if not decodeOk or type(decoded) ~= "table" then
+		warn("[ZKAYHub] Failed to decode settings file, using defaults")
+		return
+	end
+	for key, value in pairs(decoded) do
+		if key == "hopOnCount" and tonumber(value) and tonumber(value) <= 500 then
+			farmSettings[key] = "1000"
+		else
+			farmSettings[key] = value
+		end
+	end
+
+end
+
+loadSettings()
+getgenv().TimeFarmed = getgenv().TimeFarmed or 0
+getgenv().session_start = getgenv().session_start or os.time()
+getgenv().carriedKills = getgenv().carriedKills or 0
+getgenv().emotes = getgenv().emotes or 0
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "ZKAYFarmUI"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = game:GetService("CoreGui")
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.fromOffset(540, 480)
+mainFrame.Position = UDim2.fromScale(0.5, 0.5)
+mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+mainFrame.BackgroundColor3 = colors.Background
+mainFrame.BorderSizePixel = 0
+mainFrame.Parent = screenGui
+mainFrame.Active = true
+mainFrame.Draggable = true
+addCorner(mainFrame, 18)
+addStroke(mainFrame, colors.Stroke, 1)
+local accentStrip = Instance.new("Frame")
+accentStrip.Name = "AccentStrip"
+accentStrip.BackgroundColor3 = colors.Amber
+accentStrip.BorderSizePixel = 0
+accentStrip.Size = UDim2.new(1, 0, 0, 4)
+accentStrip.Position = UDim2.fromOffset(0, 0)
+accentStrip.ZIndex = 2
+mainFrame.ClipsDescendants = true
+accentStrip.Parent = mainFrame
+local mainLayout = Instance.new("UIListLayout")
+mainLayout.FillDirection = Enum.FillDirection.Vertical
+mainLayout.Padding = UDim.new(0, 14)
+mainLayout.SortOrder = Enum.SortOrder.LayoutOrder
+mainLayout.Parent = mainFrame
+addPadding(mainFrame, 18)
+local titleBar = Instance.new("Frame")
+titleBar.Name = "TitleBar"
+titleBar.Size = UDim2.new(1, 0, 0, 40)
+titleBar.BackgroundTransparency = 1
+titleBar.LayoutOrder = 1
+titleBar.Parent = mainFrame
+local badgeFrame = Instance.new("Frame")
+badgeFrame.Name = "Badge"
+badgeFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+badgeFrame.Size = UDim2.fromOffset(36, 36)
+badgeFrame.Position = UDim2.fromOffset(0, 2)
+addCorner(badgeFrame, 10)
+badgeFrame.Parent = titleBar
+local badgeText = Instance.new("TextLabel")
+badgeText.BackgroundTransparency = 1
+badgeText.Size = UDim2.new(1, 0, 1, 0)
+badgeText.Font = Enum.Font.GothamBold
+badgeText.Text = "PY"
+badgeText.TextColor3 = Color3.fromRGB(255, 255, 255)
+badgeText.TextSize = 18
+badgeText.Parent = badgeFrame
+local timeFarmedBox = Instance.new("Frame")
+timeFarmedBox.Name = "TimeFarmedBox"
+timeFarmedBox.BackgroundColor3 = colors.PanelAlt
+timeFarmedBox.Size = UDim2.fromOffset(112, 36)
+timeFarmedBox.Position = UDim2.new(1, -112, 0, 2)
+addCorner(timeFarmedBox, 10)
+addStroke(timeFarmedBox, colors.Stroke, 1)
+timeFarmedBox.ClipsDescendants = true
+timeFarmedBox.Parent = titleBar
+local timeIconLabel = Instance.new("TextLabel")
+timeIconLabel.BackgroundTransparency = 1
+timeIconLabel.Size = UDim2.fromOffset(20, 36)
+timeIconLabel.Position = UDim2.fromOffset(8, 0)
+timeIconLabel.Font = Enum.Font.GothamBold
+timeIconLabel.Text = "\1521"
+timeIconLabel.TextColor3 = colors.Amber
+timeIconLabel.TextSize = 14
+timeIconLabel.Parent = timeFarmedBox
+local timeFarmedLabel = Instance.new("TextLabel")
+timeFarmedLabel.Name = "Value"
+timeFarmedLabel.BackgroundTransparency = 1
+timeFarmedLabel.Size = UDim2.new(1, -34, 1, 0)
+timeFarmedLabel.Position = UDim2.fromOffset(30, 0)
+timeFarmedLabel.Font = Enum.Font.GothamBold
+timeFarmedLabel.Text = "00:00:00"
+timeFarmedLabel.TextColor3 = colors.TextPrimary
+timeFarmedLabel.TextSize = 13
+timeFarmedLabel.TextXAlignment = Enum.TextXAlignment.Left
+configureLabel(timeFarmedLabel, true)
+timeFarmedLabel.Parent = timeFarmedBox
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Name = "Title"
+titleLabel.BackgroundTransparency = 1
+titleLabel.Size = UDim2.new(1, -168, 0, 20)
+titleLabel.Position = UDim2.fromOffset(48, 0)
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.Text = "ProjectYielding"
+titleLabel.TextColor3 = colors.TextPrimary
+titleLabel.TextSize = 17
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+configureLabel(titleLabel, true)
+titleLabel.Parent = titleBar
+local subtitleLabel = Instance.new("TextLabel")
+subtitleLabel.Name = "Subtitle"
+subtitleLabel.BackgroundTransparency = 1
+subtitleLabel.Size = UDim2.new(1, -168, 0, 16)
+subtitleLabel.Position = UDim2.fromOffset(48, 20)
+subtitleLabel.Font = Enum.Font.Gotham
+subtitleLabel.Text = "Public Server Farm"
+subtitleLabel.TextColor3 = colors.TextDim
+subtitleLabel.TextSize = 12
+subtitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+configureLabel(subtitleLabel, true)
+subtitleLabel.Parent = titleBar
+
+local function makeStatsChip(parent, chipLabel, value, color)
+	local chip = Instance.new("Frame")
+	chip.Name = chipLabel .. "Chip"
+	chip.BackgroundColor3 = colors.Panel
+	chip.BorderSizePixel = 0
+	chip.Size = UDim2.new(0.25, -9, 1, 0)
+	chip.ClipsDescendants = true
+	addCorner(chip, 12)
+	addStroke(chip, colors.Stroke, 1)
+	local dot = Instance.new("Frame")
+	dot.BackgroundColor3 = color
+	dot.Size = UDim2.fromOffset(8, 8)
+	dot.Position = UDim2.fromOffset(12, 12)
+	addCorner(dot, 4)
+	dot.Parent = chip
+	local valueLabel = Instance.new("TextLabel")
+	valueLabel.BackgroundTransparency = 1
+	valueLabel.Position = UDim2.fromOffset(12, 26)
+	valueLabel.Size = UDim2.new(1, -20, 0, 26)
+	valueLabel.Font = Enum.Font.GothamBold
+	valueLabel.Text = value
+	valueLabel.TextColor3 = colors.TextPrimary
+	valueLabel.TextSize = 19
+	valueLabel.TextXAlignment = Enum.TextXAlignment.Left
+	configureLabel(valueLabel, true)
+	valueLabel.Parent = chip
+	local captionLabel = Instance.new("TextLabel")
+	captionLabel.BackgroundTransparency = 1
+	captionLabel.Position = UDim2.fromOffset(12, 52)
+	captionLabel.Size = UDim2.new(1, -20, 0, 12)
+	captionLabel.Font = Enum.Font.Gotham
+	captionLabel.Text = string.upper(chipLabel)
+	captionLabel.TextColor3 = colors.TextDim
+	captionLabel.TextSize = 9
+	captionLabel.TextXAlignment = Enum.TextXAlignment.Left
+	configureLabel(captionLabel, true)
+	captionLabel.Parent = chip
+	chip.Parent = parent
+	return chip, valueLabel
+end
+
+local statsRow = Instance.new("Frame")
+statsRow.Name = "StatsRow"
+statsRow.BackgroundTransparency = 1
+statsRow.Size = UDim2.new(1, 0, 0, 76)
+statsRow.LayoutOrder = 2
+statsRow.Parent = mainFrame
+local statsLayout = Instance.new("UIListLayout")
+statsLayout.FillDirection = Enum.FillDirection.Horizontal
+statsLayout.Padding = UDim.new(0, 12)
+statsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+statsLayout.Parent = statsRow
+local killsChip, killsValueLabel = makeStatsChip(statsRow, "Kills", "0", colors.Rose)
+local killsPerHourChip, killsPerHourValueLabel = makeStatsChip(statsRow, "Kills/hr", "0", colors.Teal)
+local emotesChip, emotesValueLabel = makeStatsChip(statsRow, "Emotes", "0", colors.Lavender)
+local totalChip, totalValueLabel = makeStatsChip(statsRow, "Total", "0", colors.Amber)
+local controlsCard = Instance.new("Frame")
+controlsCard.Name = "ControlsCard"
+controlsCard.BackgroundColor3 = colors.Panel
+controlsCard.BorderSizePixel = 0
+controlsCard.Size = UDim2.new(1, 0, 0, 92)
+controlsCard.LayoutOrder = 3
+controlsCard.ZIndex = 5
+addCorner(controlsCard, 14)
+addStroke(controlsCard, colors.Stroke, 1)
+controlsCard.Parent = mainFrame
+addPadding(controlsCard, 14)
+local controlsLayout = Instance.new("UIListLayout")
+controlsLayout.FillDirection = Enum.FillDirection.Horizontal
+controlsLayout.Padding = UDim.new(0, 14)
+controlsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+controlsLayout.Parent = controlsCard
+local countryBox = Instance.new("Frame")
+countryBox.Name = "CountryBox"
+countryBox.BackgroundTransparency = 1
+countryBox.Size = UDim2.new(0.5, -7, 1, 0)
+countryBox.ZIndex = 5
+countryBox.Parent = controlsCard
+local regionLabel = Instance.new("TextLabel")
+regionLabel.BackgroundTransparency = 1
+regionLabel.Position = UDim2.fromOffset(0, 0)
+regionLabel.Size = UDim2.new(1, 0, 0, 14)
+regionLabel.Font = Enum.Font.GothamMedium
+regionLabel.Text = "REGION"
+regionLabel.TextColor3 = colors.TextDim
+regionLabel.TextSize = 11
+regionLabel.TextXAlignment = Enum.TextXAlignment.Left
+configureLabel(regionLabel, true)
+regionLabel.Parent = countryBox
+local dropdownButton = Instance.new("TextButton")
+dropdownButton.Name = "DropdownButton"
+dropdownButton.BackgroundColor3 = colors.PanelAlt
+dropdownButton.Position = UDim2.fromOffset(0, 20)
+dropdownButton.Size = UDim2.new(1, 0, 0, 30)
+dropdownButton.AutoButtonColor = false
+dropdownButton.Font = Enum.Font.Gotham
+dropdownButton.Text = ""
+dropdownButton.ZIndex = 5
+addCorner(dropdownButton, 8)
+dropdownButton.Parent = countryBox
+local countryLabel = Instance.new("TextLabel")
+countryLabel.BackgroundTransparency = 1
+countryLabel.Size = UDim2.new(1, -28, 1, 0)
+countryLabel.Position = UDim2.fromOffset(10, 0)
+countryLabel.Font = Enum.Font.Gotham
+countryLabel.Text = farmSettings.country or "Select..."
+countryLabel.TextColor3 = colors.TextPrimary
+countryLabel.TextSize = 13
+countryLabel.TextXAlignment = Enum.TextXAlignment.Left
+countryLabel.ZIndex = 6
+configureLabel(countryLabel, true)
+countryLabel.Parent = dropdownButton
+local chevronLabel = Instance.new("TextLabel")
+chevronLabel.BackgroundTransparency = 1
+chevronLabel.Size = UDim2.fromOffset(20, 30)
+chevronLabel.Position = UDim2.new(1, -22, 0, 0)
+chevronLabel.Font = Enum.Font.GothamBold
+chevronLabel.Text = "\1982"
+chevronLabel.TextColor3 = colors.TextDim
+chevronLabel.TextSize = 12
+chevronLabel.ZIndex = 6
+chevronLabel.Parent = dropdownButton
+local dropdownList = Instance.new("ScrollingFrame")
+dropdownList.Name = "DropdownList"
+dropdownList.BackgroundColor3 = colors.PanelAlt
+dropdownList.BorderSizePixel = 0
+dropdownList.Position = UDim2.fromOffset(0, 54)
+dropdownList.Size = UDim2.new(1, 0, 0, 0)
+dropdownList.CanvasSize = UDim2.new(0, 0, 0, 0)
+dropdownList.ScrollingDirection = Enum.ScrollingDirection.Y
+dropdownList.ScrollBarThickness = 6
+dropdownList.ScrollBarImageColor3 = colors.TextDim
+dropdownList.ClipsDescendants = true
+dropdownList.Visible = false
+dropdownList.ZIndex = 10
+addCorner(dropdownList, 8)
+addStroke(dropdownList, colors.Stroke, 1)
+dropdownList.Parent = countryBox
+local dropdownListLayout = Instance.new("UIListLayout")
+dropdownListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+dropdownListLayout.Parent = dropdownList
+local dropdownOpen = false
+local rowHeight = 28
+local maxVisibleRows = 5
+
+local function closeDropdown()
+	dropdownOpen = false
+	dropdownList.Visible = false
+	dropdownList.Size = UDim2.new(1, 0, 0, 0)
+	chevronLabel.Text = "\1982"
+end
+
+local function openDropdown()
+	dropdownOpen = true
+	dropdownList.Visible = true
+	chevronLabel.Text = "\1972"
+	dropdownList.CanvasSize = UDim2.new(0, 0, 0, #countries * rowHeight)
+	local uiScaleRef = mainFrame:FindFirstChildOfClass("UIScale")
+	local scaleValue = (uiScaleRef and uiScaleRef.Scale > 0) and uiScaleRef.Scale or 1
+	local currentCamera = workspace.CurrentCamera
+	local viewportHeight = currentCamera and currentCamera.ViewportSize.Y or 600
+	local bottomMargin = 12
+	local maxHeightPx = viewportHeight - dropdownList.AbsolutePosition.Y - bottomMargin
+	local maxHeightScaled = maxHeightPx / scaleValue
+	local visibleRows = math.max(1, math.floor(maxHeightScaled / rowHeight))
+	local clampedRows = math.min(#countries, maxVisibleRows, visibleRows)
+	dropdownList.Size = UDim2.new(1, 0, 0, clampedRows * rowHeight)
+end
+
+dropdownButton.MouseButton1Click:Connect(function()
+	if dropdownOpen then
+		closeDropdown()
+	else
+		openDropdown()
+	end
+
+end)
+
+for index, country in ipairs(countries) do
+	local countryButton = Instance.new("TextButton")
+	countryButton.Name = country
+	countryButton.LayoutOrder = index
+	countryButton.BackgroundColor3 = colors.PanelAlt
+	countryButton.AutoButtonColor = true
+	countryButton.Size = UDim2.new(1, 0, 0, rowHeight)
+	countryButton.Font = Enum.Font.Gotham
+	countryButton.Text = "   " .. country
+	countryButton.TextXAlignment = Enum.TextXAlignment.Left
+	countryButton.TextColor3 = colors.TextPrimary
+	countryButton.TextSize = 13
+	countryButton.ZIndex = 11
+	configureLabel(countryButton, true)
+	countryButton.Parent = dropdownList
+	countryButton.MouseButton1Click:Connect(function()
+		farmSettings.country = country
+		countryLabel.Text = country
+		closeDropdown()
+		saveSettings()
+	end)
+end
+
+local hopOnBox = Instance.new("Frame")
+hopOnBox.Name = "HopOnBox"
+hopOnBox.BackgroundTransparency = 1
+hopOnBox.Size = UDim2.new(0.5, -7, 1, 0)
+hopOnBox.Parent = controlsCard
+local hopOnTitle = Instance.new("TextLabel")
+hopOnTitle.BackgroundTransparency = 1
+hopOnTitle.Position = UDim2.fromOffset(0, 0)
+hopOnTitle.Size = UDim2.new(1, 0, 0, 14)
+hopOnTitle.Font = Enum.Font.GothamMedium
+hopOnTitle.Text = "HOP ON THRESHOLD"
+hopOnTitle.TextColor3 = colors.TextDim
+hopOnTitle.TextSize = 11
+hopOnTitle.TextXAlignment = Enum.TextXAlignment.Left
+configureLabel(hopOnTitle, true)
+hopOnTitle.Parent = hopOnBox
+local hopOnInput = Instance.new("TextBox")
+hopOnInput.Name = "HopOnInput"
+hopOnInput.BackgroundColor3 = colors.PanelAlt
+hopOnInput.Position = UDim2.fromOffset(0, 20)
+hopOnInput.Size = UDim2.new(1, 0, 0, 30)
+hopOnInput.Font = Enum.Font.Gotham
+hopOnInput.PlaceholderText = "kills num"
+hopOnInput.PlaceholderColor3 = colors.TextDim
+hopOnInput.Text = farmSettings.hopOnCount or ""
+hopOnInput.TextColor3 = colors.TextPrimary
+hopOnInput.TextSize = 13
+hopOnInput.ClearTextOnFocus = false
+hopOnInput.TextXAlignment = Enum.TextXAlignment.Left
+hopOnInput.ClipsDescendants = true
+addCorner(hopOnInput, 8)
+hopOnInput.Parent = hopOnBox
+local hopOnPadding = Instance.new("UIPadding")
+hopOnPadding.PaddingLeft = UDim.new(0, 10)
+hopOnPadding.Parent = hopOnInput
+hopOnInput:GetPropertyChangedSignal("Text"):Connect(function()
+	local digitsOnly = hopOnInput.Text:gsub("%D", "")
+	if digitsOnly ~= hopOnInput.Text then
+		hopOnInput.Text = digitsOnly
+	end
+	farmSettings.hopOnCount = digitsOnly
+	saveSettings()
+end)
+local webhookRow = Instance.new("Frame")
+webhookRow.Name = "WebhookRow"
+webhookRow.BackgroundTransparency = 1
+webhookRow.Size = UDim2.new(1, 0, 0, 42)
+webhookRow.LayoutOrder = 4
+webhookRow.Parent = mainFrame
+local webhookRowLayout = Instance.new("UIListLayout")
+webhookRowLayout.FillDirection = Enum.FillDirection.Horizontal
+webhookRowLayout.Padding = UDim.new(0, 12)
+webhookRowLayout.SortOrder = Enum.SortOrder.LayoutOrder
+webhookRowLayout.Parent = webhookRow
+local webhookInput = Instance.new("TextBox")
+webhookInput.Name = "WebhookInput"
+webhookInput.BackgroundColor3 = colors.Panel
+webhookInput.BorderSizePixel = 0
+webhookInput.Size = UDim2.new(1, -136, 1, 0)
+webhookInput.Font = Enum.Font.Gotham
+webhookInput.PlaceholderText = "https://discord.com/api/webhooks/..."
+webhookInput.PlaceholderColor3 = colors.TextDim
+webhookInput.Text = farmSettings.webhookUrl or ""
+webhookInput.TextColor3 = colors.TextPrimary
+webhookInput.TextSize = 13
+webhookInput.ClearTextOnFocus = false
+webhookInput.TextXAlignment = Enum.TextXAlignment.Left
+webhookInput.ClipsDescendants = true
+addCorner(webhookInput, 10)
+addStroke(webhookInput, colors.Stroke, 1)
+webhookInput.Parent = webhookRow
+webhookInput:GetPropertyChangedSignal("Text"):Connect(function()
+	farmSettings.webhookUrl = webhookInput.Text
+	saveSettings()
+end)
+local webhookPadding = Instance.new("UIPadding")
+webhookPadding.PaddingLeft = UDim.new(0, 12)
+webhookPadding.Parent = webhookInput
+local testWebhookButton = Instance.new("TextButton")
+testWebhookButton.Name = "TestWebhook"
+testWebhookButton.BackgroundColor3 = colors.PanelAlt
+testWebhookButton.Size = UDim2.new(0, 124, 1, 0)
+testWebhookButton.Font = Enum.Font.GothamMedium
+testWebhookButton.Text = "Test Webhook"
+testWebhookButton.TextColor3 = colors.TextPrimary
+testWebhookButton.TextSize = 13
+addCorner(testWebhookButton, 10)
+addStroke(testWebhookButton, colors.Stroke, 1)
+testWebhookButton.Parent = webhookRow
+local bottomRow = Instance.new("Frame")
+bottomRow.Name = "BottomRow"
+bottomRow.BackgroundTransparency = 1
+bottomRow.Size = UDim2.new(1, 0, 0, 46)
+bottomRow.LayoutOrder = 5
+bottomRow.Parent = mainFrame
+local farmToggleButton = Instance.new("TextButton")
+farmToggleButton.Name = "FarmToggle"
+farmToggleButton.BackgroundColor3 = colors.FarmOn
+farmToggleButton.Size = UDim2.new(1, 0, 1, 0)
+farmToggleButton.Font = Enum.Font.GothamBold
+farmToggleButton.Text = "Start Farm"
+farmToggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+farmToggleButton.TextSize = 15
+farmToggleButton.AutoButtonColor = false
+addCorner(farmToggleButton, 12)
+far
